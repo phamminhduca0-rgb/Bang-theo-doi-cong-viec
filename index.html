@@ -48,15 +48,96 @@ html.locked #login{display:flex}
 #login .lg-eye{all:unset;box-sizing:border-box;position:absolute;right:4px;top:4px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#4A5A72;border-radius:6px}
 #login .lg-eye:hover{background:#EEF3FA}
 #login .lg-eye:focus-visible{outline:3px solid #9DB8E0}
-#login .lg-forgot{all:unset;cursor:pointer;display:block;margin:-4px 0 18px auto;width:max-content;font-size:14px;color:#0C4DA1}
+#login .lg-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-4px 0 18px}
+#login .lg-rem{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:500;color:#26364F;cursor:pointer}
+#login .lg-rem input{width:16px;height:16px;margin:0;padding:0;accent-color:#0C4DA1;cursor:pointer}
+#login .lg-forgot{all:unset;cursor:pointer;display:block;font-size:14px;color:#0C4DA1}
 #login .lg-forgot:hover{text-decoration:underline}
 #login .lg-forgot:focus-visible{outline:3px solid #9DB8E0}
 #login .lg-btn{width:100%;height:44px;border:0;border-radius:8px;background:#0C4DA1;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
 #login .lg-btn:hover{background:#093A7B}
 #login .lg-btn:focus-visible{outline:3px solid #9DB8E0;outline-offset:2px}
 #login .lg-copy{margin-top:22px;font-size:12.5px;color:#8A97AB;font-weight:600}
+html[data-role="viewer"] [data-roles]:not([data-roles*="viewer"]),
+html[data-role="editor"] [data-roles]:not([data-roles*="editor"]),
+html[data-role="admin"] [data-roles]:not([data-roles*="admin"]){display:none!important}
+.userbar{margin-top:6px;display:flex;gap:8px;align-items:center;justify-content:flex-end;font-size:12.5px;color:var(--muted)}
+.userbar b{display:inline!important;font-size:12.5px!important;font-weight:600;color:var(--ink)!important}
+.userbar .ub-out{all:unset;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--red);padding:2px 10px;border:1px solid var(--red);border-radius:6px;background:rgba(255,255,255,.6)}
+.userbar .ub-out:hover{background:var(--red-l)}
+.userbar .ub-out:focus-visible{outline:3px solid var(--blue-m)}
 </style>
-<script>(function(){var ok=false;try{ok=sessionStorage.getItem('nsmo-theo-doi-auth')==='1'}catch(e){}if(!ok)document.documentElement.classList.add('locked')})();</script>
+<script>
+// === 1. DANH SÁCH TÀI KHOẢN ===
+// role: 'admin' (toàn quyền) | 'editor' (được sửa) | 'viewer' (chỉ xem)
+// active: true (đang mở) | false (tạm khóa)
+const USERS = [
+  { username: 'admin',     password: 'Admin@2026', role: 'admin',  active: true,  name: 'Quản trị viên' },
+  { username: 'nv_a',      password: '123456',     role: 'editor', active: true,  name: 'Nhân viên A' },
+  { username: 'khach_xem', password: '123456',     role: 'viewer', active: true,  name: 'Tài khoản xem' },
+  { username: 'nv_cu',     password: '123456',     role: 'viewer', active: false, name: 'Nhân viên đã nghỉ' }
+];
+const SESSION_KEY = 'currentUser';
+const REMEMBER_KEY = 'nsmo-theo-doi-remember';   // chỉ lưu tên đăng nhập, KHÔNG lưu mật khẩu
+
+// === 2. HÀM KIỂM TRA ĐĂNG NHẬP ===
+function handleLogin(inputUsername, inputPassword, remember) {
+  const user = USERS.find(
+    (u) => u.username === inputUsername.trim() && u.password === inputPassword
+  );
+  if (!user) {
+    return { ok: false, message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' };
+  }
+  if (!user.active) {
+    return { ok: false, message: 'Tài khoản này đang bị tạm khóa. Vui lòng liên hệ quản trị viên.' };
+  }
+  const sessionData = { username: user.username, name: user.name, role: user.role };
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionData)); } catch (e) {}
+  try { if (remember) localStorage.setItem(REMEMBER_KEY, user.username); else localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
+  return { ok: true, user: sessionData };
+}
+
+// === 3. LẤY NGƯỜI ĐANG ĐĂNG NHẬP (kiểm tra lại với USERS: bị khóa/xóa thì coi như chưa đăng nhập) ===
+function getCurrentUser() {
+  let raw = null, saved = null, remembered = null;
+  try { raw = sessionStorage.getItem(SESSION_KEY); saved = raw ? JSON.parse(raw) : null; } catch (e) {}
+  // Chưa có phiên nhưng đã tick "Ghi nhớ đăng nhập" ở lần trước → tự đăng nhập lại
+  if (!saved) { try { remembered = localStorage.getItem(REMEMBER_KEY); } catch (e) {} if (remembered) saved = { username: remembered }; }
+  if (!saved) return null;
+  const u = USERS.find((x) => x.username === saved.username);
+  if (!u || !u.active) { try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(REMEMBER_KEY); } catch (e) {} return null; }
+  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ username: u.username, name: u.name, role: u.role })); } catch (e) {}
+  return { username: u.username, name: u.name, role: u.role };
+}
+
+// === 4. ÁP DỤNG PHÂN QUYỀN LÊN GIAO DIỆN ===
+function applyPermissions(user) {
+  window.NSMO_ROLE = user.role;
+  document.documentElement.setAttribute('data-role', user.role);
+  document.documentElement.classList.remove('locked');       // ẩn màn hình đăng nhập, hiện trang chính
+  const userDisplay = document.getElementById('userDisplay');
+  if (userDisplay) userDisplay.textContent = user.name + ' (' + user.role + ')';
+  // Phần tử có sẵn trong HTML: ẩn/hiện theo data-roles (phần tử được vẽ động do luật CSS lo)
+  document.querySelectorAll('[data-roles]').forEach((el) => {
+    const allowedRoles = el.getAttribute('data-roles').split(',').map((r) => r.trim());
+    el.style.display = allowedRoles.includes(user.role) ? '' : 'none';
+  });
+  window.dispatchEvent(new Event('nsmo-role'));
+}
+
+// === 5. ĐĂNG XUẤT ===
+function handleLogout() {
+  try { sessionStorage.removeItem(SESSION_KEY); localStorage.removeItem(REMEMBER_KEY); } catch (e) {}
+  location.reload();
+}
+
+// === 6. KHI MỞ / TẢI LẠI TRANG ===
+(function () {
+  const cu = getCurrentUser();
+  if (cu) { window.NSMO_ROLE = cu.role; document.documentElement.setAttribute('data-role', cu.role); }
+  else document.documentElement.classList.add('locked');
+})();
+</script>
 </head>
 <body>
 
@@ -80,7 +161,7 @@ html.locked #login{display:flex}
         <h1>Bảng theo dõi công việc<span class="sub">Phòng Điều độ NSMO</span></h1>
       </div>
     </div>
-    <div class="today"><span>Hôm nay</span><b id="today-label"></b></div>
+    <div class="today"><span>Hôm nay</span><b id="today-label"></b><div class="userbar"><span id="userDisplay"></span><button class="ub-out" type="button" onclick="handleLogout()">Đăng xuất</button></div></div>
   </div>
 </header>
 
@@ -141,7 +222,7 @@ html.locked #login{display:flex}
     <div id="person-chip"></div>
     <span class="sp"></span>
     <button class="btn" id="btn-export" type="button">Xuất CSV</button>
-    <button class="btn primary" id="btn-add" type="button">+ Thêm công việc</button>
+    <button class="btn primary" id="btn-add" type="button" data-roles="admin,editor">+ Thêm công việc</button>
   </section>
 
 <style>
@@ -332,7 +413,7 @@ td.c-stt{color:var(--muted)}
 .act.hoantac{background:var(--orange-l);color:var(--orange-d)}
 .act.xoa{background:var(--red-l);color:var(--red)}
 </style>
-  <section class="card" id="log-card" style="display:none" aria-labelledby="h-log">
+  <section class="card" id="log-card" data-roles="admin" style="display:none" aria-labelledby="h-log">
     <div class="card-h"><h2 id="h-log">Nhật ký thay đổi</h2><span class="cnt" id="log-count"></span></div>
     <div class="log-wrap">
       <table class="logt">
@@ -546,7 +627,7 @@ function renderRows(){
   var list=visible(), body=$('rows'); body.textContent='';
   list.forEach(function(t,i){
     var s=stateOf(t);
-    var sel=h('select',{class:'st '+t.trangThai,'aria-label':'Trạng thái: '+(t.soHieu||t.noiDung),onchange:function(e){changeStatus(t,e.target.value)}},
+    var sel=h('select',{class:'st '+t.trangThai,disabled:(window.NSMO_ROLE==='viewer'),'aria-label':'Trạng thái: '+(t.soHieu||t.noiDung),onchange:function(e){changeStatus(t,e.target.value)}},
       STATUS.map(function(x){return h('option',{value:x[0],text:x[1],selected:x[0]===t.trangThai})}));
     var tags=(t.phoiHop||[]).map(function(p){return h('span',{class:'tag',text:p})});
     if(t.phoiHopAll)tags.push(h('span',{class:'tag all',text:'Cả phòng'}));
@@ -558,14 +639,14 @@ function renderRows(){
       h('td',null,h('div',{class:'ph'},tags)),
       h('td',{class:'han'},h('div',{text:fmt(t.han)}),badge(t)),
       h('td',null,sel),
-      h('td',{style:'white-space:nowrap'},h('button',{class:'btn sm',type:'button',onclick:function(){openForm(t)}},'Sửa'),' ',h('button',{class:'btn sm danger',type:'button',onclick:function(){confirmDelete(t)}},'Xóa'))));
+      h('td',{style:'white-space:nowrap'},h('button',{class:'btn sm',type:'button','data-roles':'admin,editor',onclick:function(){openForm(t)}},'Sửa'),' ',h('button',{class:'btn sm danger',type:'button','data-roles':'admin',onclick:function(){confirmDelete(t)}},'Xóa'))));
   });
   $('list-count').textContent=loaded?(list.length+' / '+tasks.size+' công việc'):'';
   var em=$('empty'); em.textContent='';
   if(!loaded){em.append(h('div',{class:'empty'},h('b',{text:'Đang tải danh sách…'})))}
   else if(!tasks.size){
     em.append(h('div',{class:'empty'},h('b',{text:'Chưa có công việc nào'}),'Thêm từng việc, hoặc dán danh sách từ D-Office hay Excel để nhập một lần.',
-      h('div',{class:'row'},h('button',{class:'btn primary',type:'button',onclick:function(){openForm(null)}},'+ Thêm công việc'))));
+      h('div',{class:'row'},h('button',{class:'btn primary',type:'button','data-roles':'admin,editor',onclick:function(){openForm(null)}},'+ Thêm công việc'))));
   } else if(!list.length){
     em.append(h('div',{class:'empty'},h('b',{text:'Không có công việc khớp bộ lọc'}),h('div',{class:'row'},h('button',{class:'btn',type:'button',onclick:clearFilters},'Xóa bộ lọc'))));
   }
@@ -832,7 +913,7 @@ function openForm(t){
   var tt=h('select',{id:'g-tt'},STATUS.map(function(x){return h('option',{value:x[0],text:x[1],selected:x[0]===d.trangThai})}));
   var gc=h('textarea',{id:'g-gc',rows:'2'}); gc.value=d.ghiChu||'';
   var del=null;
-  if(edit){del=h('button',{class:'btn danger',type:'button',onclick:function(){confirmDelete(t)}},'Xóa')}
+  if(edit){del=h('button',{class:'btn danger',type:'button','data-roles':'admin',onclick:function(){confirmDelete(t)}},'Xóa')}
   var dlg=$('dlg'); dlg.textContent='';
   dlg.append(
     h('div',{class:'dlg-h dlg-hx'},h('h2',{id:'dlg-title',text:edit?'Sửa công việc':'Thêm công việc'}),h('button',{class:'dlg-x',type:'button','aria-label':'Đóng',title:'Đóng',onclick:closeDialog,text:'×'})),
@@ -910,6 +991,7 @@ $('list-compact').addEventListener('change',function(e){f.compact=e.target.check
 $('tl-hidedone').addEventListener('change',function(e){tl.hideDone=e.target.checked;renderTimeline()});
 render();
 
+window.addEventListener('nsmo-role',function(){render()});
 lsLoad(); tasks=buildTasks(); avatars=SEED_AVATARS; loaded=true; dbTried=true;
 startLog(); render();
 window.addEventListener('storage',function(e){if(e.key!==LS_KEY)return;lsLoad();tasks=buildTasks();logEntries.me=st.log;render();renderLog()});
@@ -920,7 +1002,7 @@ setInterval(function(){if(loaded&&!$('scrim').classList.contains('on'))render()}
   <form class="lg-card" id="lg-form" autocomplete="on" novalidate>
     <img class="lg-logo" id="lg-logo" alt="NSMO">
     <h1 id="lg-title">Bảng theo dõi công việc</h1>
-    <div class="lg-err" id="lg-err" role="alert"><span class="lg-ic" aria-hidden="true">×</span><span>Tên đăng nhập hoặc mật khẩu không chính xác.</span></div>
+    <div class="lg-err" id="lg-err" role="alert"><span class="lg-ic" aria-hidden="true">×</span><span id="lg-err-txt">Tên đăng nhập hoặc mật khẩu không chính xác.</span></div>
     <div class="lg-info" id="lg-info" role="status"><span class="lg-ic" aria-hidden="true">i</span><span>Vui lòng liên hệ quản trị viên để được cấp lại mật khẩu.</span></div>
     <div class="lg-f"><label for="lg-user">Tên đăng nhập</label><input id="lg-user" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
     <div class="lg-f"><label for="lg-pass">Mật khẩu</label>
@@ -929,32 +1011,32 @@ setInterval(function(){if(loaded&&!$('scrim').classList.contains('on'))render()}
           <svg id="lg-eye-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>
           <svg id="lg-eye-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.06-5.94M9.9 4.24A10.7 10.7 0 0 1 12 5c7 0 11 7 11 7a19.9 19.9 0 0 1-3.17 4.19M14.12 14.12A3 3 0 1 1 9.88 9.88"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
         </button></div></div>
-    <button class="lg-forgot" id="lg-forgot" type="button">Quên mật khẩu?</button>
+    <div class="lg-row"><label class="lg-rem" for="lg-remember"><input id="lg-remember" type="checkbox"> Ghi nhớ đăng nhập</label><button class="lg-forgot" id="lg-forgot" type="button">Quên mật khẩu?</button></div>
     <button class="lg-btn" type="submit">Đăng nhập</button>
   </form>
   <div class="lg-copy">© NSMO 2026</div>
 </div>
 <script>
 (function(){
-  var KEY='nsmo-theo-doi-auth', USER='admin', PASS='123456';
   var $=function(i){return document.getElementById(i)};
   var logo=document.querySelector('.brand img'); if(logo&&logo.src)$('lg-logo').src=logo.src; else $('lg-logo').style.display='none';
-  var err=$('lg-err'), info=$('lg-info'), pw=$('lg-pass'), shown=false;
+  var err=$('lg-err'), errTxt=$('lg-err-txt'), info=$('lg-info'), pw=$('lg-pass'), shown=false;
   function setShown(v){shown=v;pw.type=v?'text':'password';$('lg-eye-on').style.display=v?'none':'';$('lg-eye-off').style.display=v?'':'none';$('lg-eye').setAttribute('aria-label',v?'Ẩn mật khẩu':'Hiện mật khẩu');$('lg-eye').setAttribute('aria-pressed',v?'true':'false')}
   $('lg-eye').addEventListener('click',function(){setShown(!shown);pw.focus()});
   $('lg-forgot').addEventListener('click',function(){err.classList.remove('on');info.classList.add('on')});
   $('lg-form').addEventListener('submit',function(e){
     e.preventDefault(); info.classList.remove('on');
-    if($('lg-user').value.trim()===USER&&pw.value===PASS){
-      try{sessionStorage.setItem(KEY,'1')}catch(x){}
+    var r=handleLogin($('lg-user').value,pw.value,$('lg-remember').checked);
+    if(r.ok){
       err.classList.remove('on'); pw.value=''; setShown(false);
-      document.documentElement.classList.remove('locked');
+      applyPermissions(r.user);
       window.dispatchEvent(new Event('resize'));
     }else{
-      err.classList.add('on'); pw.value=''; pw.focus();
+      errTxt.textContent=r.message; err.classList.add('on'); pw.value=''; pw.focus();
     }
   });
-  if(document.documentElement.classList.contains('locked'))setTimeout(function(){$('lg-user').focus()},50);
+  var cu=getCurrentUser(); if(cu)applyPermissions(cu);
+  else setTimeout(function(){$('lg-user').focus()},50);
 })();
 </script>
 </body>
